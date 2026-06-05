@@ -1,0 +1,50 @@
+{
+  "name": "pos-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-tenant SaaS Retail POS backend",
+  "engines": {
+    "node": ">=18.18"
+  },
+  "scripts": {
+    "prisma:validate": "prisma validate",
+    "prisma:format": "prisma format",
+    "prisma:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:migrate:deploy": "prisma migrate deploy",
+    "db:studio": "prisma studio",
+    "prisma:migrate:status": "prisma migrate status",
+    "build": "tsc -p tsconfig.json",
+    "verify:tenant-context": "node dist/scripts/verify-tenant-context.js",
+    "test:pos-flow": "node dist/scripts/verify-pos-flow.js",
+    "start": "node dist/main.js",
+    "start:dev": "nest start --watch"
+  },
+  "dependencies": {
+    "@nestjs/common": "11.0.0",
+    "@nestjs/config": "^4.0.4",
+    "@nestjs/core": "^11.1.24",
+    "@nestjs/jwt": "^11.0.2",
+    "@nestjs/passport": "^11.0.5",
+    "@nestjs/platform-express": "^11.1.24",
+    "@prisma/adapter-pg": "^7.8.0",
+    "@prisma/client": "^7.8.0",
+    "argon2": "^0.44.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "dotenv": "^17.4.2",
+    "passport": "^0.7.0",
+    "passport-jwt": "^4.0.1",
+    "pg": "^8.21.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "7.8.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "11.0.0",
+    "@types/express": "^5.0.6",
+    "@types/node": "22.0.0",
+    "@types/passport-jwt": "^4.0.1",
+    "prisma": "^7.8.0",
+    "typescript": "^5.7.3"
+  }
+}

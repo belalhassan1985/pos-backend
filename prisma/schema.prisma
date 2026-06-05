@@ -1,0 +1,2914 @@
+// =============================================================================
+// Multi-Tenant SaaS Retail Platform - Prisma Schema
+// Generated from PRISMA_SCHEMA_ARCHITECTURE.md (Â§6 enums, Â§8â€“Â§24 models).
+// =============================================================================
+//
+// READ BEFORE EDITING - design rules enforced throughout:
+//
+// 1. SCALAR-ONLY FOREIGN KEYS (no Prisma relation; FK added via raw SQL):
+//      - `tenantId`  -> platform.tenant(id)          [composite-tenant FK in raw SQL]
+//      - actor refs  -> app.app_user(id):
+//          createdById, updatedById, cashierId, openedById, closedById,
+//          activatedById, resolvedById, changedById, uploadedById, actorId
+//    Reason: Prisma relations are bidirectional; modeling these as relations
+//    would force Tenant/AppUser to carry 70â€“100 back-relations. Every table
+//    references them, so they are kept as scalar uuid + raw-SQL FK.
+//
+// 2. SOFT POLYMORPHIC REFERENCES (scalar `*Type` + `*Id`, NO FK by design):
+//      StockMovement.sourceType/sourceId, AuditLog.targetType/targetId,
+//      AttachmentLink.targetType/targetId, PromotionScope.scopeType/targetId,
+//      *LedgerEntry.sourceType/sourceId, JournalEntry.sourceType/sourceId
+//    Reason: these point at many table types and/or partitioned tables.
+//
+// 3. All other structural/dimensional relations ARE modeled bidirectionally,
+//    with explicit @relation names wherever two relations share a target.
+//
+// 4. RAW SQL MIGRATIONS REQUIRED (Prisma cannot express these) - see notes
+//    tagged below: [RLS], [PARTITION], [PARTIAL-INDEX], [TRIGRAM], [CHECK],
+//    [APPEND-ONLY], [COMPOSITE-FK].
+//
+// 5. Money = Decimal(18,4); Quantity = Decimal(18,3); Factor = Decimal(18,6);
+//    TaxRate = Decimal(7,4). Never Float.
+// =============================================================================
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+// Prisma 7: the connection `url` lives in prisma.config.ts (not in this file).
+// multiSchema is built-in in Prisma 7 (no preview flag required).
+datasource db {
+  provider   = "postgresql"
+  schemas    = ["platform", "app", "audit", "reporting"]
+  extensions = [citext, pg_trgm]
+}
+
+// [RLS] Enable Row-Level Security on every table in app/audit/reporting via raw SQL:
+//   ALTER TABLE ... ENABLE ROW LEVEL SECURITY;
+//   CREATE POLICY tenant_isolation USING (tenant_id = current_setting('app.tenant_id')::uuid);
+// The Prisma client extension sets `SET LOCAL app.tenant_id` per transaction.
+
+// =============================================================================
+// SECTION 1 - ENUMS
+// =============================================================================
+
+enum TenantStatus {
+  Provisional
+  Active
+  Suspended
+  Closed
+
+  @@map("tenant_status")
+  @@schema("platform")
+}
+
+enum SubscriptionStatus {
+  Trial
+  Active
+  PastDue
+  Grace
+  Suspended
+  Expired
+  Cancelled
+
+  @@map("subscription_status")
+  @@schema("platform")
+}
+
+enum BillingInterval {
+  Monthly
+  Yearly
+
+  @@map("billing_interval")
+  @@schema("platform")
+}
+
+enum BillingInvoiceStatus {
+  Draft
+  Open
+  Paid
+  Void
+  Uncollectible
+
+  @@map("billing_invoice_status")
+  @@schema("platform")
+}
+
+enum RecordSource {
+  Online
+  Offline
+  Sync
+  System
+  Platform
+
+  @@map("record_source")
+  @@schema("app")
+}
+
+enum ProductStatus {
+  Active
+  Inactive
+  Discontinued
+
+  @@map("product_status")
+  @@schema("app")
+}
+
+enum BatchPolicy {
+  None
+  Batch
+  BatchExpiry
+  Serial
+
+  @@map("batch_policy")
+  @@schema("app")
+}
+
+enum BarcodeType {
+  Ean
+  Upc
+  Internal
+  Scale
+
+  @@map("barcode_type")
+  @@schema("app")
+}
+
+enum PriceTier {
+  Retail
+  SemiWholesale
+  Wholesale
+
+  @@map("price_tier")
+  @@schema("app")
+}
+
+enum PromotionType {
+  Percentage
+  Fixed
+  BuyXGetY
+  Bundle
+  Category
+  Brand
+  Customer
+  DateBased
+
+  @@map("promotion_type")
+  @@schema("app")
+}
+
+enum PromotionStatus {
+  Scheduled
+  Active
+  Expired
+  Cancelled
+
+  @@map("promotion_status")
+  @@schema("app")
+}
+
+enum PromotionScopeType {
+  Product
+  Variant
+  Category
+  Brand
+  Customer
+  Segment
+  All
+
+  @@map("promotion_scope_type")
+  @@schema("app")
+}
+
+enum PromotionRewardType {
+  Percent
+  Fixed
+  FreeItem
+  BundlePrice
+
+  @@map("promotion_reward_type")
+  @@schema("app")
+}
+
+enum StackingPolicy {
+  Exclusive
+  Combinable
+
+  @@map("stacking_policy")
+  @@schema("app")
+}
+
+enum LocationKind {
+  Branch
+  Warehouse
+
+  @@map("location_kind")
+  @@schema("app")
+}
+
+enum MovementType {
+  Opening
+  Receipt
+  Sale
+  Return
+  TransferOut
+  TransferIn
+  Adjustment
+  Damage
+  Loss
+  CountCorrection
+
+  @@map("movement_type")
+  @@schema("app")
+}
+
+enum TransferStatus {
+  Draft
+  InTransit
+  Received
+  Closed
+  Cancelled
+
+  @@map("transfer_status")
+  @@schema("app")
+}
+
+enum StockCountStatus {
+  Started
+  Counting
+  Variance
+  Posted
+
+  @@map("stock_count_status")
+  @@schema("app")
+}
+
+enum SaleStatus {
+  Draft
+  Parked
+  Finalized
+  PartiallyReturned
+  Returned
+  Void
+
+  @@map("sale_status")
+  @@schema("app")
+}
+
+enum PaymentMethod {
+  Cash
+  Card
+  Credit
+  MixedComponent
+  Other
+
+  @@map("payment_method")
+  @@schema("app")
+}
+
+enum DiscountSource {
+  Promotion
+  Manual
+
+  @@map("discount_source")
+  @@schema("app")
+}
+
+enum PurchaseOrderStatus {
+  Draft
+  Placed
+  PartiallyReceived
+  Received
+  Closed
+  Cancelled
+
+  @@map("purchase_order_status")
+  @@schema("app")
+}
+
+enum SupplierInvoiceStatus {
+  Recorded
+  PartiallyPaid
+  Paid
+
+  @@map("supplier_invoice_status")
+  @@schema("app")
+}
+
+enum LedgerEntryType {
+  Charge
+  Payment
+  Adjustment
+  CreditSale
+  Refund
+
+  @@map("ledger_entry_type")
+  @@schema("app")
+}
+
+enum ShiftStatus {
+  Open
+  Closing
+  Closed
+
+  @@map("shift_status")
+  @@schema("app")
+}
+
+enum CashMovementType {
+  OpeningFloat
+  CashSale
+  CashRefund
+  CashIn
+  CashOut
+  Payout
+  Drop
+
+  @@map("cash_movement_type")
+  @@schema("app")
+}
+
+enum DrawerCountKind {
+  Opening
+  Closing
+
+  @@map("drawer_count_kind")
+  @@schema("app")
+}
+
+enum DeviceStatus {
+  Pending
+  Active
+  Suspended
+  Retired
+
+  @@map("device_status")
+  @@schema("app")
+}
+
+enum OfflineBatchStatus {
+  Open
+  Submitting
+  Completed
+  Failed
+
+  @@map("offline_batch_status")
+  @@schema("app")
+}
+
+enum OfflineInvoiceStatus {
+  Captured
+  Submitted
+  Accepted
+  AcceptedWithConflict
+  Rejected
+
+  @@map("offline_invoice_status")
+  @@schema("app")
+}
+
+enum SyncItemStatus {
+  OfflinePending
+  Syncing
+  Synced
+  Conflict
+  FailedRetryable
+  FailedEscalated
+
+  @@map("sync_item_status")
+  @@schema("app")
+}
+
+enum SyncOpType {
+  ShiftOpen
+  Sale
+  CashMovement
+  CreditMovement
+  ShiftClose
+
+  @@map("sync_op_type")
+  @@schema("app")
+}
+
+enum ConflictType {
+  PriceVariance
+  Oversell
+  OverLimit
+  InactiveProduct
+  Duplicate
+  ShiftMismatch
+
+  @@map("conflict_type")
+  @@schema("app")
+}
+
+enum SyncExceptionStatus {
+  Open
+  InReview
+  Resolved
+  Dismissed
+
+  @@map("sync_exception_status")
+  @@schema("app")
+}
+
+enum ExpenseStatus {
+  Recorded
+  Approved
+  Rejected
+
+  @@map("expense_status")
+  @@schema("app")
+}
+
+enum NotificationAlertType {
+  LowStock
+  Expiry
+  Subscription
+  CashVariance
+  CreditLimit
+  SyncFailure
+
+  @@map("notification_alert_type")
+  @@schema("app")
+}
+
+enum NotificationSeverity {
+  Info
+  Warning
+  Critical
+
+  @@map("notification_severity")
+  @@schema("app")
+}
+
+enum NotificationChannel {
+  InApp
+  Email
+  Sms
+  Push
+
+  @@map("notification_channel")
+  @@schema("app")
+}
+
+enum NotificationDeliveryStatus {
+  Pending
+  Sent
+  Failed
+
+  @@map("notification_delivery_status")
+  @@schema("app")
+}
+
+enum DocumentType {
+  ProductImage
+  PurchaseDoc
+  ExpenseReceipt
+  CustomerDoc
+  SupplierDoc
+  ReturnDoc
+  AdjustmentEvidence
+  DamageEvidence
+  AuditEvidence
+  Other
+
+  @@map("document_type")
+  @@schema("app")
+}
+
+enum AccountType {
+  Asset
+  Liability
+  Equity
+  Income
+  Expense
+
+  @@map("account_type")
+  @@schema("app")
+}
+
+enum JournalSourceType {
+  Sale
+  Purchase
+  Expense
+  Payment
+  InventoryMovement
+  Manual
+
+  @@map("journal_source_type")
+  @@schema("app")
+}
+
+enum JournalEntryStatus {
+  Draft
+  Posted
+
+  @@map("journal_entry_status")
+  @@schema("app")
+}
+
+enum TaxMode {
+  Inclusive
+  Exclusive
+
+  @@map("tax_mode")
+  @@schema("platform")
+}
+
+enum AuditActorType {
+  User
+  Device
+  System
+  PlatformSupport
+
+  @@map("audit_actor_type")
+  @@schema("audit")
+}
+
+enum AuditAction {
+  Create
+  Update
+  Delete
+  Void
+  Refund
+  Adjust
+  PriceChange
+  RoleChange
+  Login
+  Impersonate
+  Activate
+  Retire
+  Other
+
+  @@map("audit_action")
+  @@schema("audit")
+}
+
+// =============================================================================
+// SECTION 2 - PLATFORM MODELS  (schema: platform)
+// =============================================================================
+
+model Tenant {
+  id            String       @id @default(uuid()) @db.Uuid
+  name          String
+  slug          String       @unique
+  status        TenantStatus @default(Provisional)
+  dataRegion    String?      @map("data_region")
+  dedicatedDb   Boolean      @default(false) @map("dedicated_db")
+  datasourceKey String?      @map("datasource_key")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime?    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Platform-plane children (tenant lifecycle)
+  subscriptions   Subscription[]
+  billingInvoices BillingInvoice[]
+  tenantPayments  TenantPayment[]
+  usageMeterings  UsageMetering[]
+
+  // NOTE: app/audit/reporting tables reference tenant via scalar tenantId only
+  // (FK added in raw SQL). See header rule #1. Tenant is intentionally NOT a
+  // relation hub for operational tables to avoid back-relation explosion.
+
+  @@map("tenant")
+  @@schema("platform")
+}
+
+model TenantSettings {
+  id                   String    @id @default(uuid()) @db.Uuid
+  tenantId             String    @unique @map("tenant_id") @db.Uuid
+  taxMode              TaxMode   @default(Exclusive) @map("tax_mode")
+  allowsNegativeStock  Boolean   @default(false) @map("allows_negative_stock")
+  enforceExpiry        Boolean   @default(false) @map("enforce_expiry")
+  defaultBatchTracking Boolean   @default(false) @map("default_batch_tracking")
+  fiscalYearStart      DateTime? @map("fiscal_year_start") @db.Date
+  baseCurrency         String    @default("IQD") @map("base_currency") @db.Char(3)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("tenant_settings")
+  @@schema("platform")
+}
+
+model FeatureFlagSet {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @unique @map("tenant_id") @db.Uuid
+  flags     Json
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("feature_flag_set")
+  @@schema("platform")
+}
+
+model Plan {
+  id              String          @id @default(uuid()) @db.Uuid
+  code            String          @unique
+  name            String
+  price           Decimal         @db.Decimal(18, 4)
+  currency        String          @db.Char(3)
+  billingInterval BillingInterval @map("billing_interval")
+  isActive        Boolean         @default(true) @map("is_active")
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime?       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  features      PlanFeature[]
+  limits        PlanLimit[]
+  subscriptions Subscription[]
+
+  @@map("plan")
+  @@schema("platform")
+}
+
+model PlanFeature {
+  id         String  @id @default(uuid()) @db.Uuid
+  planId     String  @map("plan_id") @db.Uuid
+  featureKey String  @map("feature_key")
+  enabled    Boolean @default(true)
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, featureKey])
+  @@map("plan_feature")
+  @@schema("platform")
+}
+
+model PlanLimit {
+  id         String @id @default(uuid()) @db.Uuid
+  planId     String @map("plan_id") @db.Uuid
+  limitKey   String @map("limit_key")
+  limitValue BigInt @map("limit_value")
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, limitKey])
+  @@map("plan_limit")
+  @@schema("platform")
+}
+
+model Subscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @map("tenant_id") @db.Uuid
+  planId             String             @map("plan_id") @db.Uuid
+  status             SubscriptionStatus @default(Trial)
+  trialEndsAt        DateTime?          @map("trial_ends_at") @db.Timestamptz(6)
+  currentPeriodStart DateTime?          @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd   DateTime?          @map("current_period_end") @db.Timestamptz(6)
+  graceEndsAt        DateTime?          @map("grace_ends_at") @db.Timestamptz(6)
+  cancelAt           DateTime?          @map("cancel_at") @db.Timestamptz(6)
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime?          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  plan     Plan             @relation(fields: [planId], references: [id], onDelete: Restrict)
+  invoices BillingInvoice[]
+
+  // [PARTIAL-INDEX] one ACTIVE subscription per tenant:
+  //   CREATE UNIQUE INDEX ux_subscription__active ON subscription(tenant_id) WHERE status='active';
+  @@index([tenantId, status])
+  @@map("subscription")
+  @@schema("platform")
+}
+
+model BillingInvoice {
+  id             String               @id @default(uuid()) @db.Uuid
+  tenantId       String               @map("tenant_id") @db.Uuid
+  subscriptionId String?              @map("subscription_id") @db.Uuid
+  number         String
+  amount         Decimal              @db.Decimal(18, 4)
+  currency       String               @db.Char(3)
+  status         BillingInvoiceStatus @default(Draft)
+  issuedAt       DateTime?            @map("issued_at") @db.Timestamptz(6)
+  dueAt          DateTime?            @map("due_at") @db.Timestamptz(6)
+  paidAt         DateTime?            @map("paid_at") @db.Timestamptz(6)
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  subscription Subscription?   @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  payments     TenantPayment[]
+
+  @@unique([tenantId, number])
+  @@map("billing_invoice")
+  @@schema("platform")
+}
+
+model TenantPayment {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  billingInvoiceId String?   @map("billing_invoice_id") @db.Uuid
+  amount           Decimal   @db.Decimal(18, 4)
+  method           String
+  processorRef     String?   @map("processor_ref")
+  status           String
+  paidAt           DateTime? @map("paid_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  billingInvoice BillingInvoice? @relation(fields: [billingInvoiceId], references: [id], onDelete: SetNull)
+
+  // [APPEND-ONLY] near append-only (status transitions only)
+  @@index([tenantId])
+  @@map("tenant_payment")
+  @@schema("platform")
+}
+
+model UsageMetering {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  metricKey   String   @map("metric_key")
+  periodStart DateTime @map("period_start") @db.Timestamptz(6)
+  periodEnd   DateTime @map("period_end") @db.Timestamptz(6)
+  value       BigInt   @default(0)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, metricKey, periodStart])
+  @@map("usage_metering")
+  @@schema("platform")
+}
+
+// =============================================================================
+// SECTION 3 - IDENTITY & ACCESS  (schema: app)
+// =============================================================================
+
+model AppUser {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  email        String    @db.Citext
+  username     String?
+  fullName     String?   @map("full_name")
+  passwordHash String    @map("password_hash")
+  isActive     Boolean   @default(true) @map("is_active")
+  mfaEnabled   Boolean   @default(false) @map("mfa_enabled")
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  // Owned relations only (actor refs elsewhere are scalar - header rule #1)
+  userRoles     UserRole[]
+  refreshTokens RefreshToken[]
+
+  @@unique([tenantId, email])
+  @@unique([tenantId, username])
+  @@index([tenantId])
+  @@map("app_user")
+  @@schema("app")
+}
+
+model Role {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  code      String
+  name      String
+  isSystem  Boolean   @default(false) @map("is_system")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("role")
+  @@schema("app")
+}
+
+model Permission {
+  id          String  @id @default(uuid()) @db.Uuid
+  key         String  @unique
+  description String?
+
+  rolePermissions RolePermission[]
+
+  // NOTE: shared catalog - no tenantId.
+  @@map("permission")
+  @@schema("app")
+}
+
+model RolePermission {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @map("tenant_id") @db.Uuid
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, roleId, permissionId])
+  @@index([tenantId])
+  @@map("role_permission")
+  @@schema("app")
+}
+
+model UserRole {
+  id       String  @id @default(uuid()) @db.Uuid
+  tenantId String  @map("tenant_id") @db.Uuid
+  userId   String  @map("user_id") @db.Uuid
+  roleId   String  @map("role_id") @db.Uuid
+  branchId String? @map("branch_id") @db.Uuid
+
+  user   AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role    @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, userId, roleId, branchId])
+  @@index([tenantId])
+  @@map("user_role")
+  @@schema("app")
+}
+
+model RefreshToken {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  tokenHash    String    @map("token_hash")
+  familyId     String    @map("family_id") @db.Uuid
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  replacedById String?   @map("replaced_by") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user AppUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, userId])
+  @@index([familyId])
+  @@map("refresh_token")
+  @@schema("app")
+}
+
+model LoginAttempt {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  email       String   @db.Citext
+  ip          String?  @db.Inet
+  success     Boolean
+  attemptedAt DateTime @default(now()) @map("attempted_at") @db.Timestamptz(6)
+
+  // [APPEND-ONLY] [PARTITION] partition by attempted_at (monthly) via raw SQL
+  @@index([tenantId, attemptedAt])
+  @@map("login_attempt")
+  @@schema("audit")
+}
+
+// =============================================================================
+// SECTION 4 - CATALOG & LOCATIONS  (schema: app)
+// =============================================================================
+
+model Branch {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  code             String
+  name             String
+  address          Json?
+  isActive         Boolean   @default(true) @map("is_active")
+  localeSettingsId String?   @map("locale_settings_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  localeSettings       LocaleSettings?       @relation(fields: [localeSettingsId], references: [id], onDelete: SetNull)
+  warehouses           Warehouse[]
+  locations            Location[]
+  registers            Register[]
+  userRoles            UserRole[]
+  posDevices           PosDevice[]
+  sales                Sale[]
+  creditNotes          CreditNote[]
+  expenses             Expense[]
+  parkedSales          ParkedSale[]
+  priceListBranches    PriceListBranch[]
+  branchPriceOverrides BranchPriceOverride[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("branch")
+  @@schema("app")
+}
+
+model Warehouse {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  code      String
+  name      String
+  branchId  String?   @map("branch_id") @db.Uuid
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  branch    Branch?    @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  locations Location[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("warehouse")
+  @@schema("app")
+}
+
+model Location {
+  id          String       @id @default(uuid()) @db.Uuid
+  tenantId    String       @map("tenant_id") @db.Uuid
+  kind        LocationKind
+  branchId    String?      @map("branch_id") @db.Uuid
+  warehouseId String?      @map("warehouse_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  branch    Branch?    @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  warehouse Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+
+  stockItems         StockItem[]
+  stockMovements     StockMovement[]
+  stockCounts        StockCount[]
+  stockAdjustments   StockAdjustment[]
+  outgoingTransfers  StockTransfer[]   @relation("TransferFrom")
+  incomingTransfers  StockTransfer[]   @relation("TransferTo")
+  creditNoteRestocks CreditNoteLine[]  @relation("CreditNoteRestock")
+  purchaseOrders     PurchaseOrder[]
+  goodsReceipts      GoodsReceipt[]
+
+  @@unique([tenantId, kind, branchId, warehouseId])
+  @@index([tenantId])
+  @@map("location")
+  @@schema("app")
+}
+
+model Category {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  name      String
+  parentId  String?   @map("parent_id") @db.Uuid
+  sortOrder Int       @default(0) @map("sort_order")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@unique([tenantId, parentId, name])
+  @@index([tenantId])
+  @@map("category")
+  @@schema("app")
+}
+
+model Brand {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  name      String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  products Product[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("brand")
+  @@schema("app")
+}
+
+model Unit {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  code      String
+  name      String
+  isDecimal Boolean  @default(false) @map("is_decimal")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  products        Product[]
+  saleLines       SaleLine[]
+  poLines         PurchaseOrderLine[]
+  conversionsFrom UnitConversion[]    @relation("UnitConversionFromUnit")
+  conversionsTo   UnitConversion[]    @relation("UnitConversionToUnit")
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("unit")
+  @@schema("app")
+}
+
+model UnitConversion {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @map("tenant_id") @db.Uuid
+  fromUnitId String  @map("from_unit_id") @db.Uuid
+  toUnitId   String  @map("to_unit_id") @db.Uuid
+  factor     Decimal @db.Decimal(18, 6)
+
+  fromUnit Unit @relation("UnitConversionFromUnit", fields: [fromUnitId], references: [id], onDelete: Cascade)
+  toUnit   Unit @relation("UnitConversionToUnit", fields: [toUnitId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, fromUnitId, toUnitId])
+  @@index([tenantId])
+  @@map("unit_conversion")
+  @@schema("app")
+}
+
+model TaxClass {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  name      String
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rates     TaxRate[]
+  products  Product[]
+  saleLines SaleLine[]
+  saleTaxes SaleTax[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("tax_class")
+  @@schema("app")
+}
+
+model TaxRate {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  taxClassId    String    @map("tax_class_id") @db.Uuid
+  rate          Decimal   @db.Decimal(7, 4)
+  effectiveFrom DateTime  @map("effective_from") @db.Date
+  effectiveTo   DateTime? @map("effective_to") @db.Date
+
+  taxClass TaxClass @relation(fields: [taxClassId], references: [id], onDelete: Cascade)
+
+  // [CHECK] ck_tax_rate__range: effective_to IS NULL OR effective_to >= effective_from
+  @@index([tenantId, taxClassId])
+  @@map("tax_rate")
+  @@schema("app")
+}
+
+model Product {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  sku         String
+  name        String
+  description String?
+  status      ProductStatus @default(Active)
+  batchPolicy BatchPolicy   @default(None) @map("batch_policy")
+  isWeighted  Boolean       @default(false) @map("is_weighted")
+  categoryId  String        @map("category_id") @db.Uuid
+  brandId     String?       @map("brand_id") @db.Uuid
+  taxClassId  String        @map("tax_class_id") @db.Uuid
+  unitId      String        @map("unit_id") @db.Uuid
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime?     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  brand    Brand?   @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  taxClass TaxClass @relation(fields: [taxClassId], references: [id], onDelete: Restrict)
+  unit     Unit     @relation(fields: [unitId], references: [id], onDelete: Restrict)
+
+  variants ProductVariant[]
+  images   ProductImage[]
+  batches  Batch[]
+
+  // [TRIGRAM] product name search:
+  //   CREATE INDEX ix_product__name_trgm ON product USING gin (name gin_trgm_ops);
+  //   (tenant-scoped variant via (tenant_id, name) trgm composite as needed)
+  @@unique([tenantId, sku])
+  @@index([tenantId, categoryId])
+  @@index([tenantId, brandId])
+  @@map("product")
+  @@schema("app")
+}
+
+model ProductVariant {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  productId  String    @map("product_id") @db.Uuid
+  variantSku String    @map("variant_sku")
+  name       String?
+  attributes Json?
+  isDefault  Boolean   @default(false) @map("is_default")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  // Hub: bounded set of dimensional back-relations
+  barcodes                 Barcode[]
+  stockItems               StockItem[]
+  batchStocks              BatchStock[]
+  stockMovements           StockMovement[]
+  priceListItems           PriceListItem[]
+  branchPriceOverrides     BranchPriceOverride[]
+  customerPriceAssignments CustomerPriceAssignment[]
+  priceHistories           PriceHistory[]
+  saleLines                SaleLine[]
+  poLines                  PurchaseOrderLine[]
+  goodsReceiptLines        GoodsReceiptLine[]
+  supplierInvoiceLines     SupplierInvoiceLine[]
+  purchaseReturnLines      PurchaseReturnLine[]
+  transferLines            StockTransferLine[]
+  countLines               StockCountLine[]
+  adjustmentLines          StockAdjustmentLine[]
+  offlineInvoiceLines      OfflineInvoiceLine[]
+
+  @@unique([tenantId, variantSku])
+  @@index([tenantId, productId])
+  @@map("product_variant")
+  @@schema("app")
+}
+
+model ProductImage {
+  id        String  @id @default(uuid()) @db.Uuid
+  tenantId  String  @map("tenant_id") @db.Uuid
+  productId String  @map("product_id") @db.Uuid
+  url       String
+  isPrimary Boolean @default(false) @map("is_primary")
+  sortOrder Int     @default(0) @map("sort_order")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, productId])
+  @@map("product_image")
+  @@schema("app")
+}
+
+model Barcode {
+  id               String      @id @default(uuid()) @db.Uuid
+  tenantId         String      @map("tenant_id") @db.Uuid
+  productVariantId String      @map("product_variant_id") @db.Uuid
+  value            String
+  type             BarcodeType @default(Ean)
+  isPrimary        Boolean     @default(false) @map("is_primary")
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+
+  // POS-critical lookup (this unique IS the hot path index)
+  @@unique([tenantId, value])
+  @@index([tenantId, productVariantId])
+  @@map("barcode")
+  @@schema("app")
+}
+
+model BarcodeSequence {
+  id        String @id @default(uuid()) @db.Uuid
+  tenantId  String @map("tenant_id") @db.Uuid
+  prefix    String
+  nextValue BigInt @default(1) @map("next_value")
+
+  @@unique([tenantId, prefix])
+  @@map("barcode_sequence")
+  @@schema("app")
+}
+
+model ScaleBarcodeProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  name           String
+  prefix         String
+  totalLength    Int      @map("total_length")
+  fieldMap       Json     @map("field_map")
+  decimals       Int      @default(2)
+  checkDigitRule String?  @map("check_digit_rule")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, prefix])
+  @@map("scale_barcode_profile")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 5 - PRICING  (schema: app)
+// =============================================================================
+
+model PriceList {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  name          String
+  tier          PriceTier @default(Retail)
+  currency      String    @db.Char(3)
+  isDefault     Boolean   @default(false) @map("is_default")
+  effectiveFrom DateTime? @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime? @map("effective_to") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  items               PriceListItem[]
+  branches            PriceListBranch[]
+  customerAssignments CustomerPriceAssignment[]
+  priceHistories      PriceHistory[]
+  customers           Customer[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("price_list")
+  @@schema("app")
+}
+
+model PriceListItem {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  priceListId      String    @map("price_list_id") @db.Uuid
+  productVariantId String    @map("product_variant_id") @db.Uuid
+  unitPrice        Decimal   @map("unit_price") @db.Decimal(18, 4)
+  minQuantity      Decimal   @default(0) @map("min_quantity") @db.Decimal(18, 3)
+  effectiveFrom    DateTime? @map("effective_from") @db.Timestamptz(6)
+  effectiveTo      DateTime? @map("effective_to") @db.Timestamptz(6)
+
+  priceList      PriceList      @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, priceListId, productVariantId, minQuantity])
+  @@index([tenantId, productVariantId])
+  @@map("price_list_item")
+  @@schema("app")
+}
+
+model PriceListBranch {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @map("tenant_id") @db.Uuid
+  priceListId String @map("price_list_id") @db.Uuid
+  branchId    String @map("branch_id") @db.Uuid
+
+  priceList PriceList @relation(fields: [priceListId], references: [id], onDelete: Cascade)
+  branch    Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, priceListId, branchId])
+  @@map("price_list_branch")
+  @@schema("app")
+}
+
+model BranchPriceOverride {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  branchId         String    @map("branch_id") @db.Uuid
+  productVariantId String    @map("product_variant_id") @db.Uuid
+  unitPrice        Decimal   @map("unit_price") @db.Decimal(18, 4)
+  effectiveFrom    DateTime  @default(now()) @map("effective_from") @db.Timestamptz(6)
+  effectiveTo      DateTime? @map("effective_to") @db.Timestamptz(6)
+
+  branch         Branch         @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, branchId, productVariantId, effectiveFrom])
+  @@index([tenantId, productVariantId])
+  @@map("branch_price_override")
+  @@schema("app")
+}
+
+model CustomerPriceAssignment {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  customerId       String   @map("customer_id") @db.Uuid
+  priceListId      String?  @map("price_list_id") @db.Uuid
+  productVariantId String?  @map("product_variant_id") @db.Uuid
+  unitPrice        Decimal? @map("unit_price") @db.Decimal(18, 4)
+
+  customer       Customer        @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  priceList      PriceList?      @relation(fields: [priceListId], references: [id], onDelete: SetNull)
+  productVariant ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, customerId, productVariantId])
+  @@index([tenantId, customerId])
+  @@map("customer_price_assignment")
+  @@schema("app")
+}
+
+model PriceHistory {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  productVariantId String   @map("product_variant_id") @db.Uuid
+  priceListId      String?  @map("price_list_id") @db.Uuid
+  oldPrice         Decimal? @map("old_price") @db.Decimal(18, 4)
+  newPrice         Decimal  @map("new_price") @db.Decimal(18, 4)
+  reason           String?
+  changedById      String?  @map("changed_by") @db.Uuid
+  changedAt        DateTime @default(now()) @map("changed_at") @db.Timestamptz(6)
+
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+  priceList      PriceList?     @relation(fields: [priceListId], references: [id], onDelete: SetNull)
+
+  // [APPEND-ONLY] REVOKE UPDATE,DELETE via raw SQL
+  @@index([tenantId, productVariantId, changedAt])
+  @@map("price_history")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 6 - PROMOTIONS  (schema: app)
+// =============================================================================
+
+model Promotion {
+  id                 String          @id @default(uuid()) @db.Uuid
+  tenantId           String          @map("tenant_id") @db.Uuid
+  name               String
+  promoType          PromotionType   @map("promo_type")
+  status             PromotionStatus @default(Scheduled)
+  effectiveFrom      DateTime        @map("effective_from") @db.Timestamptz(6)
+  effectiveTo        DateTime        @map("effective_to") @db.Timestamptz(6)
+  stacking           StackingPolicy  @default(Exclusive)
+  priority           Int             @default(0)
+  maxUses            BigInt?         @map("max_uses")
+  maxUsesPerCustomer BigInt?         @map("max_uses_per_customer")
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime?       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt          DateTime?       @map("deleted_at") @db.Timestamptz(6)
+
+  scopes           PromotionScope[]
+  conditions       PromotionCondition[]
+  rewards          PromotionReward[]
+  usages           PromotionUsage[]
+  saleLines        SaleLine[]
+  appliedDiscounts SaleAppliedDiscount[]
+
+  // [CHECK] ck_promotion__range: effective_to >= effective_from
+  @@index([tenantId, status, effectiveFrom, effectiveTo])
+  @@map("promotion")
+  @@schema("app")
+}
+
+model PromotionScope {
+  id          String             @id @default(uuid()) @db.Uuid
+  tenantId    String             @map("tenant_id") @db.Uuid
+  promotionId String             @map("promotion_id") @db.Uuid
+  scopeType   PromotionScopeType @map("scope_type")
+  targetId    String?            @map("target_id") @db.Uuid // SOFT REF (no FK)
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, promotionId])
+  @@index([tenantId, scopeType, targetId])
+  @@map("promotion_scope")
+  @@schema("app")
+}
+
+model PromotionCondition {
+  id          String @id @default(uuid()) @db.Uuid
+  tenantId    String @map("tenant_id") @db.Uuid
+  promotionId String @map("promotion_id") @db.Uuid
+  condition   Json
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, promotionId])
+  @@map("promotion_condition")
+  @@schema("app")
+}
+
+model PromotionReward {
+  id          String              @id @default(uuid()) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  promotionId String              @map("promotion_id") @db.Uuid
+  rewardType  PromotionRewardType @map("reward_type")
+  value       Decimal?            @db.Decimal(18, 4)
+  reward      Json?
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, promotionId])
+  @@map("promotion_reward")
+  @@schema("app")
+}
+
+model PromotionUsage {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  promotionId    String   @map("promotion_id") @db.Uuid
+  saleId         String   @map("sale_id") @db.Uuid
+  customerId     String?  @map("customer_id") @db.Uuid
+  discountAmount Decimal  @map("discount_amount") @db.Decimal(18, 4)
+  usedAt         DateTime @default(now()) @map("used_at") @db.Timestamptz(6)
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  sale      Sale      @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  customer  Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, promotionId])
+  @@index([tenantId, customerId, promotionId])
+  @@map("promotion_usage")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 7 - INVENTORY & WAREHOUSE  (schema: app)
+// =============================================================================
+
+model StockItem {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  productVariantId String    @map("product_variant_id") @db.Uuid
+  locationId       String    @map("location_id") @db.Uuid
+  quantityOnHand   Decimal   @default(0) @map("quantity_on_hand") @db.Decimal(18, 3)
+  quantityReserved Decimal   @default(0) @map("quantity_reserved") @db.Decimal(18, 3)
+  averageCost      Decimal   @default(0) @map("average_cost") @db.Decimal(18, 4)
+  reorderLevel     Decimal?  @map("reorder_level") @db.Decimal(18, 3)
+  reorderQty       Decimal?  @map("reorder_qty") @db.Decimal(18, 3)
+  rowVersion       Int       @default(0) @map("row_version")
+  updatedAt        DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+  location       Location       @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  batchStocks    BatchStock[]
+
+  // [PARTIAL-INDEX] low-stock: WHERE quantity_on_hand <= reorder_level
+  @@unique([tenantId, productVariantId, locationId])
+  @@index([tenantId, locationId])
+  @@map("stock_item")
+  @@schema("app")
+}
+
+model Batch {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  productId   String    @map("product_id") @db.Uuid
+  batchNumber String    @map("batch_number")
+  expiryDate  DateTime? @map("expiry_date") @db.Date
+  receivedAt  DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  product             Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  batchStocks         BatchStock[]
+  stockMovements      StockMovement[]
+  saleLines           SaleLine[]
+  transferLines       StockTransferLine[]
+  adjustmentLines     StockAdjustmentLine[]
+  purchaseReturnLines PurchaseReturnLine[]
+
+  @@unique([tenantId, productId, batchNumber])
+  @@index([tenantId, productId, expiryDate])
+  @@map("batch")
+  @@schema("app")
+}
+
+model BatchStock {
+  id               String  @id @default(uuid()) @db.Uuid
+  tenantId         String  @map("tenant_id") @db.Uuid
+  stockItemId      String  @map("stock_item_id") @db.Uuid
+  batchId          String  @map("batch_id") @db.Uuid
+  productVariantId String  @map("product_variant_id") @db.Uuid
+  quantity         Decimal @default(0) @db.Decimal(18, 3)
+
+  stockItem      StockItem      @relation(fields: [stockItemId], references: [id], onDelete: Cascade)
+  batch          Batch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, stockItemId, batchId])
+  @@index([tenantId])
+  @@map("batch_stock")
+  @@schema("app")
+}
+
+model StockMovement {
+  id               String       @id @default(uuid()) @db.Uuid
+  tenantId         String       @map("tenant_id") @db.Uuid
+  productVariantId String       @map("product_variant_id") @db.Uuid
+  locationId       String       @map("location_id") @db.Uuid
+  batchId          String?      @map("batch_id") @db.Uuid
+  movementType     MovementType @map("movement_type")
+  quantityDelta    Decimal      @map("quantity_delta") @db.Decimal(18, 3)
+  unitCost         Decimal      @default(0) @map("unit_cost") @db.Decimal(18, 4)
+  sourceType       String       @map("source_type") // SOFT REF (no FK)
+  sourceId         String       @map("source_id") @db.Uuid
+  occurredAt       DateTime     @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  businessDate     DateTime     @map("business_date") @db.Date
+  createdOffline   Boolean      @default(false) @map("created_offline")
+  source           RecordSource @default(Online)
+
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+  location       Location       @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  batch          Batch?         @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  // [APPEND-ONLY] REVOKE UPDATE,DELETE via raw SQL
+  // [PARTITION] partition by business_date (monthly) via raw SQL (externally managed)
+  @@index([tenantId, productVariantId, locationId, occurredAt])
+  @@index([tenantId, businessDate])
+  @@map("stock_movement")
+  @@schema("app")
+}
+
+model StockTransfer {
+  id             String         @id @default(uuid()) @db.Uuid
+  tenantId       String         @map("tenant_id") @db.Uuid
+  number         String
+  fromLocationId String         @map("from_location_id") @db.Uuid
+  toLocationId   String         @map("to_location_id") @db.Uuid
+  status         TransferStatus @default(Draft)
+  shippedAt      DateTime?      @map("shipped_at") @db.Timestamptz(6)
+  receivedAt     DateTime?      @map("received_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById    String?        @map("created_by") @db.Uuid
+
+  fromLocation Location            @relation("TransferFrom", fields: [fromLocationId], references: [id], onDelete: Restrict)
+  toLocation   Location            @relation("TransferTo", fields: [toLocationId], references: [id], onDelete: Restrict)
+  lines        StockTransferLine[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status])
+  @@map("stock_transfer")
+  @@schema("app")
+}
+
+model StockTransferLine {
+  id               String  @id @default(uuid()) @db.Uuid
+  tenantId         String  @map("tenant_id") @db.Uuid
+  transferId       String  @map("transfer_id") @db.Uuid
+  productVariantId String  @map("product_variant_id") @db.Uuid
+  batchId          String? @map("batch_id") @db.Uuid
+  quantity         Decimal @db.Decimal(18, 3)
+  quantityReceived Decimal @default(0) @map("quantity_received") @db.Decimal(18, 3)
+
+  transfer       StockTransfer  @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+  batch          Batch?         @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, transferId])
+  @@map("stock_transfer_line")
+  @@schema("app")
+}
+
+model StockCount {
+  id          String           @id @default(uuid()) @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  number      String
+  locationId  String           @map("location_id") @db.Uuid
+  status      StockCountStatus @default(Started)
+  snapshotAt  DateTime?        @map("snapshot_at") @db.Timestamptz(6)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?          @map("created_by") @db.Uuid
+
+  location Location         @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  lines    StockCountLine[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status])
+  @@map("stock_count")
+  @@schema("app")
+}
+
+model StockCountLine {
+  id               String  @id @default(uuid()) @db.Uuid
+  tenantId         String  @map("tenant_id") @db.Uuid
+  stockCountId     String  @map("stock_count_id") @db.Uuid
+  productVariantId String  @map("product_variant_id") @db.Uuid
+  systemQty        Decimal @map("system_qty") @db.Decimal(18, 3)
+  countedQty       Decimal @map("counted_qty") @db.Decimal(18, 3)
+  variance         Decimal @default(0) @db.Decimal(18, 3)
+
+  stockCount     StockCount     @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, stockCountId])
+  @@map("stock_count_line")
+  @@schema("app")
+}
+
+model StockAdjustment {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  number      String
+  locationId  String   @map("location_id") @db.Uuid
+  reason      String
+  status      String   @default("posted")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?  @map("created_by") @db.Uuid
+
+  location Location              @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  lines    StockAdjustmentLine[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId])
+  @@map("stock_adjustment")
+  @@schema("app")
+}
+
+model StockAdjustmentLine {
+  id               String  @id @default(uuid()) @db.Uuid
+  tenantId         String  @map("tenant_id") @db.Uuid
+  adjustmentId     String  @map("adjustment_id") @db.Uuid
+  productVariantId String  @map("product_variant_id") @db.Uuid
+  batchId          String? @map("batch_id") @db.Uuid
+  quantityDelta    Decimal @map("quantity_delta") @db.Decimal(18, 3)
+
+  adjustment     StockAdjustment @relation(fields: [adjustmentId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant  @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+  batch          Batch?          @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, adjustmentId])
+  @@map("stock_adjustment_line")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 8 - SALES / POS  (schema: app)
+// =============================================================================
+
+model Sale {
+  id                String       @id @default(uuid()) @db.Uuid
+  tenantId          String       @map("tenant_id") @db.Uuid
+  number            String
+  offlineReference  String?      @map("offline_reference")
+  status            SaleStatus   @default(Finalized)
+  branchId          String       @map("branch_id") @db.Uuid
+  shiftId           String       @map("shift_id") @db.Uuid
+  registerId        String?      @map("register_id") @db.Uuid
+  cashierId         String       @map("cashier_id") @db.Uuid // actor ref (scalar)
+  customerId        String?      @map("customer_id") @db.Uuid
+  posDeviceId       String?      @map("pos_device_id") @db.Uuid
+  subtotal          Decimal      @default(0) @db.Decimal(18, 4)
+  discountTotal     Decimal      @default(0) @map("discount_total") @db.Decimal(18, 4)
+  taxTotal          Decimal      @default(0) @map("tax_total") @db.Decimal(18, 4)
+  grandTotal        Decimal      @default(0) @map("grand_total") @db.Decimal(18, 4)
+  paidTotal         Decimal      @default(0) @map("paid_total") @db.Decimal(18, 4)
+  changeDue         Decimal      @default(0) @map("change_due") @db.Decimal(18, 4)
+  costTotal         Decimal      @default(0) @map("cost_total") @db.Decimal(18, 4)
+  currency          String       @db.Char(3)
+  businessDate      DateTime     @map("business_date") @db.Date
+  originalOfflineAt DateTime?    @map("original_offline_at") @db.Timestamptz(6)
+  syncedAt          DateTime?    @map("synced_at") @db.Timestamptz(6)
+  createdOffline    Boolean      @default(false) @map("created_offline")
+  source            RecordSource @default(Online)
+  rowVersion        Int          @default(0) @map("row_version")
+  correlationId     String?      @map("correlation_id") @db.Uuid
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  branch    Branch     @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  shift     Shift      @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  register  Register?  @relation(fields: [registerId], references: [id], onDelete: SetNull)
+  customer  Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  posDevice PosDevice? @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
+
+  lines            SaleLine[]
+  payments         SalePayment[]
+  appliedDiscounts SaleAppliedDiscount[]
+  taxes            SaleTax[]
+  creditNotes      CreditNote[]
+  promotionUsages  PromotionUsage[]
+  cashMovements    CashMovement[]
+  customerPayments CustomerPayment[]
+  offlineInvoice   OfflineInvoice?
+
+  // [PARTITION] partition by business_date (monthly) via raw SQL (externally managed)
+  // [PARTIAL-INDEX] dedupe: CREATE UNIQUE INDEX ux_sale__offline_ref
+  //   ON sale(tenant_id, offline_reference) WHERE offline_reference IS NOT NULL;
+  @@unique([tenantId, number])
+  @@index([tenantId, branchId, businessDate])
+  @@index([tenantId, shiftId])
+  @@index([tenantId, customerId])
+  @@map("sale")
+  @@schema("app")
+}
+
+model SaleLine {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  saleId           String   @map("sale_id") @db.Uuid
+  productVariantId String   @map("product_variant_id") @db.Uuid
+  unitId           String   @map("unit_id") @db.Uuid
+  batchId          String?  @map("batch_id") @db.Uuid
+  taxClassId       String   @map("tax_class_id") @db.Uuid
+  promotionId      String?  @map("promotion_id") @db.Uuid
+  quantity         Decimal  @db.Decimal(18, 3)
+  unitPrice        Decimal  @map("unit_price") @db.Decimal(18, 4)
+  lineDiscount     Decimal  @default(0) @map("line_discount") @db.Decimal(18, 4)
+  taxRate          Decimal  @default(0) @map("tax_rate") @db.Decimal(7, 4)
+  taxAmount        Decimal  @default(0) @map("tax_amount") @db.Decimal(18, 4)
+  lineTotal        Decimal  @map("line_total") @db.Decimal(18, 4)
+  unitCostAtSale   Decimal  @default(0) @map("unit_cost_at_sale") @db.Decimal(18, 4)
+  priceSource      String?  @map("price_source")
+  isWeighted       Boolean  @default(false) @map("is_weighted")
+  parsedWeight     Decimal? @map("parsed_weight") @db.Decimal(18, 3)
+  businessDate     DateTime @map("business_date") @db.Date
+
+  sale           Sale           @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+  unit           Unit           @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  batch          Batch?         @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  taxClass       TaxClass       @relation(fields: [taxClassId], references: [id], onDelete: Restrict)
+  promotion      Promotion?     @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+
+  appliedDiscounts SaleAppliedDiscount[]
+  creditNoteLines  CreditNoteLine[]
+
+  // [PARTITION] aligned to sale by business_date via raw SQL
+  @@index([tenantId, productVariantId, businessDate])
+  @@index([tenantId, saleId])
+  @@map("sale_line")
+  @@schema("app")
+}
+
+model SalePayment {
+  id                 String        @id @default(uuid()) @db.Uuid
+  tenantId           String        @map("tenant_id") @db.Uuid
+  saleId             String        @map("sale_id") @db.Uuid
+  method             PaymentMethod
+  amount             Decimal       @db.Decimal(18, 4)
+  tendered           Decimal?      @db.Decimal(18, 4)
+  change             Decimal?      @db.Decimal(18, 4)
+  cardRef            String?       @map("card_ref")
+  externalAuthorized Boolean       @default(false) @map("external_authorized")
+
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  // [CHECK] ck_sale_payment__amount_positive: amount > 0
+  @@index([tenantId, saleId])
+  @@map("sale_payment")
+  @@schema("app")
+}
+
+model SaleAppliedDiscount {
+  id          String         @id @default(uuid()) @db.Uuid
+  tenantId    String         @map("tenant_id") @db.Uuid
+  saleId      String?        @map("sale_id") @db.Uuid
+  saleLineId  String?        @map("sale_line_id") @db.Uuid
+  type        String
+  source      DiscountSource @default(Manual)
+  amount      Decimal        @db.Decimal(18, 4)
+  promotionId String?        @map("promotion_id") @db.Uuid
+
+  sale      Sale?      @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  saleLine  SaleLine?  @relation(fields: [saleLineId], references: [id], onDelete: Cascade)
+  promotion Promotion? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, saleId])
+  @@map("sale_applied_discount")
+  @@schema("app")
+}
+
+model SaleTax {
+  id         String  @id @default(uuid()) @db.Uuid
+  tenantId   String  @map("tenant_id") @db.Uuid
+  saleId     String  @map("sale_id") @db.Uuid
+  taxClassId String  @map("tax_class_id") @db.Uuid
+  rate       Decimal @db.Decimal(7, 4)
+  base       Decimal @db.Decimal(18, 4)
+  amount     Decimal @db.Decimal(18, 4)
+
+  sale     Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  taxClass TaxClass @relation(fields: [taxClassId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, saleId])
+  @@map("sale_tax")
+  @@schema("app")
+}
+
+model CreditNote {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  number         String
+  originalSaleId String   @map("original_sale_id") @db.Uuid
+  branchId       String   @map("branch_id") @db.Uuid
+  shiftId        String?  @map("shift_id") @db.Uuid
+  cashierId      String   @map("cashier_id") @db.Uuid // actor ref (scalar)
+  reason         String?
+  refundMethod   String?  @map("refund_method")
+  refundTotal    Decimal  @default(0) @map("refund_total") @db.Decimal(18, 4)
+  restock        Boolean  @default(true)
+  businessDate   DateTime @map("business_date") @db.Date
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  originalSale Sale             @relation(fields: [originalSaleId], references: [id], onDelete: Restrict)
+  branch       Branch           @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  shift        Shift?           @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  lines        CreditNoteLine[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, originalSaleId])
+  @@map("credit_note")
+  @@schema("app")
+}
+
+model CreditNoteLine {
+  id                String  @id @default(uuid()) @db.Uuid
+  tenantId          String  @map("tenant_id") @db.Uuid
+  creditNoteId      String  @map("credit_note_id") @db.Uuid
+  saleLineId        String  @map("sale_line_id") @db.Uuid
+  quantity          Decimal @db.Decimal(18, 3)
+  amount            Decimal @db.Decimal(18, 4)
+  restockLocationId String? @map("restock_location_id") @db.Uuid
+
+  creditNote      CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  saleLine        SaleLine   @relation(fields: [saleLineId], references: [id], onDelete: Restrict)
+  restockLocation Location?  @relation("CreditNoteRestock", fields: [restockLocationId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, creditNoteId])
+  @@map("credit_note_line")
+  @@schema("app")
+}
+
+model ParkedSale {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  branchId    String   @map("branch_id") @db.Uuid
+  registerId  String?  @map("register_id") @db.Uuid
+  cashierId   String   @map("cashier_id") @db.Uuid // actor ref (scalar)
+  cartPayload Json     @map("cart_payload")
+  parkedAt    DateTime @default(now()) @map("parked_at") @db.Timestamptz(6)
+
+  branch   Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  register Register? @relation(fields: [registerId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, branchId])
+  @@map("parked_sale")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 9 - PURCHASING  (schema: app)
+// =============================================================================
+
+model PurchaseOrder {
+  id          String              @id @default(uuid()) @db.Uuid
+  tenantId    String              @map("tenant_id") @db.Uuid
+  number      String
+  supplierId  String              @map("supplier_id") @db.Uuid
+  locationId  String              @map("location_id") @db.Uuid
+  status      PurchaseOrderStatus @default(Draft)
+  expectedAt  DateTime?           @map("expected_at") @db.Timestamptz(6)
+  subtotal    Decimal             @default(0) @db.Decimal(18, 4)
+  taxTotal    Decimal             @default(0) @map("tax_total") @db.Decimal(18, 4)
+  total       Decimal             @default(0) @db.Decimal(18, 4)
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById String?             @map("created_by") @db.Uuid
+
+  supplier         Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  location         Location            @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  lines            PurchaseOrderLine[]
+  receipts         GoodsReceipt[]
+  supplierInvoices SupplierInvoice[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, supplierId])
+  @@map("purchase_order")
+  @@schema("app")
+}
+
+model PurchaseOrderLine {
+  id               String  @id @default(uuid()) @db.Uuid
+  tenantId         String  @map("tenant_id") @db.Uuid
+  purchaseOrderId  String  @map("purchase_order_id") @db.Uuid
+  productVariantId String  @map("product_variant_id") @db.Uuid
+  unitId           String  @map("unit_id") @db.Uuid
+  qtyOrdered       Decimal @map("qty_ordered") @db.Decimal(18, 3)
+  qtyReceived      Decimal @default(0) @map("qty_received") @db.Decimal(18, 3)
+  unitCost         Decimal @map("unit_cost") @db.Decimal(18, 4)
+  lineTotal        Decimal @map("line_total") @db.Decimal(18, 4)
+
+  purchaseOrder  PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+  unit           Unit           @relation(fields: [unitId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, purchaseOrderId])
+  @@map("purchase_order_line")
+  @@schema("app")
+}
+
+model GoodsReceipt {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  number          String
+  purchaseOrderId String?  @map("purchase_order_id") @db.Uuid
+  locationId      String   @map("location_id") @db.Uuid
+  supplierId      String   @map("supplier_id") @db.Uuid
+  receivedAt      DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+  createdById     String?  @map("created_by") @db.Uuid
+
+  purchaseOrder   PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  location        Location           @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  supplier        Supplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  lines           GoodsReceiptLine[]
+  purchaseReturns PurchaseReturn[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, supplierId])
+  @@map("goods_receipt")
+  @@schema("app")
+}
+
+model GoodsReceiptLine {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  goodsReceiptId   String    @map("goods_receipt_id") @db.Uuid
+  productVariantId String    @map("product_variant_id") @db.Uuid
+  qtyReceived      Decimal   @map("qty_received") @db.Decimal(18, 3)
+  unitCost         Decimal   @map("unit_cost") @db.Decimal(18, 4)
+  batchNumber      String?   @map("batch_number")
+  expiryDate       DateTime? @map("expiry_date") @db.Date
+
+  goodsReceipt   GoodsReceipt   @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, goodsReceiptId])
+  @@map("goods_receipt_line")
+  @@schema("app")
+}
+
+model SupplierInvoice {
+  id              String                @id @default(uuid()) @db.Uuid
+  tenantId        String                @map("tenant_id") @db.Uuid
+  number          String
+  supplierId      String                @map("supplier_id") @db.Uuid
+  purchaseOrderId String?               @map("purchase_order_id") @db.Uuid
+  amount          Decimal               @db.Decimal(18, 4)
+  status          SupplierInvoiceStatus @default(Recorded)
+  dueAt           DateTime?             @map("due_at") @db.Timestamptz(6)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  supplier      Supplier              @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  purchaseOrder PurchaseOrder?        @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  lines         SupplierInvoiceLine[]
+  payments      SupplierPayment[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, supplierId])
+  @@map("supplier_invoice")
+  @@schema("app")
+}
+
+model SupplierInvoiceLine {
+  id                String  @id @default(uuid()) @db.Uuid
+  tenantId          String  @map("tenant_id") @db.Uuid
+  supplierInvoiceId String  @map("supplier_invoice_id") @db.Uuid
+  productVariantId  String? @map("product_variant_id") @db.Uuid
+  description       String?
+  amount            Decimal @db.Decimal(18, 4)
+
+  supplierInvoice SupplierInvoice @relation(fields: [supplierInvoiceId], references: [id], onDelete: Cascade)
+  productVariant  ProductVariant? @relation(fields: [productVariantId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, supplierInvoiceId])
+  @@map("supplier_invoice_line")
+  @@schema("app")
+}
+
+model SupplierPayment {
+  id                String   @id @default(uuid()) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  supplierId        String   @map("supplier_id") @db.Uuid
+  supplierInvoiceId String?  @map("supplier_invoice_id") @db.Uuid
+  amount            Decimal  @db.Decimal(18, 4)
+  method            String
+  paidAt            DateTime @default(now()) @map("paid_at") @db.Timestamptz(6)
+
+  supplier        Supplier         @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  supplierInvoice SupplierInvoice? @relation(fields: [supplierInvoiceId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, supplierId])
+  @@map("supplier_payment")
+  @@schema("app")
+}
+
+model PurchaseReturn {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  number         String
+  supplierId     String   @map("supplier_id") @db.Uuid
+  goodsReceiptId String?  @map("goods_receipt_id") @db.Uuid
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  supplier     Supplier             @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  goodsReceipt GoodsReceipt?        @relation(fields: [goodsReceiptId], references: [id], onDelete: SetNull)
+  lines        PurchaseReturnLine[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, supplierId])
+  @@map("purchase_return")
+  @@schema("app")
+}
+
+model PurchaseReturnLine {
+  id               String  @id @default(uuid()) @db.Uuid
+  tenantId         String  @map("tenant_id") @db.Uuid
+  purchaseReturnId String  @map("purchase_return_id") @db.Uuid
+  productVariantId String  @map("product_variant_id") @db.Uuid
+  batchId          String? @map("batch_id") @db.Uuid
+  quantity         Decimal @db.Decimal(18, 3)
+  unitCost         Decimal @map("unit_cost") @db.Decimal(18, 4)
+
+  purchaseReturn PurchaseReturn @relation(fields: [purchaseReturnId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+  batch          Batch?         @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, purchaseReturnId])
+  @@map("purchase_return_line")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 10 - CUSTOMERS & SUPPLIERS  (schema: app)
+// =============================================================================
+
+model Customer {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  code        String
+  name        String
+  contact     Json?
+  creditLimit Decimal   @default(0) @map("credit_limit") @db.Decimal(18, 4)
+  creditTerms String?   @map("credit_terms")
+  priceListId String?   @map("price_list_id") @db.Uuid
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  priceList        PriceList?                @relation(fields: [priceListId], references: [id], onDelete: SetNull)
+  ledgerEntries    CustomerLedgerEntry[]
+  payments         CustomerPayment[]
+  sales            Sale[]
+  priceAssignments CustomerPriceAssignment[]
+  promotionUsages  PromotionUsage[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("customer")
+  @@schema("app")
+}
+
+model CustomerLedgerEntry {
+  id           String          @id @default(uuid()) @db.Uuid
+  tenantId     String          @map("tenant_id") @db.Uuid
+  customerId   String          @map("customer_id") @db.Uuid
+  entryType    LedgerEntryType @map("entry_type")
+  amount       Decimal         @db.Decimal(18, 4)
+  balanceAfter Decimal         @map("balance_after") @db.Decimal(18, 4)
+  sourceType   String          @map("source_type") // SOFT REF
+  sourceId     String          @map("source_id") @db.Uuid
+  entryDate    DateTime        @default(now()) @map("entry_date") @db.Timestamptz(6)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  // [APPEND-ONLY] REVOKE UPDATE,DELETE via raw SQL
+  @@index([tenantId, customerId, entryDate])
+  @@map("customer_ledger_entry")
+  @@schema("app")
+}
+
+model CustomerPayment {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  customerId String   @map("customer_id") @db.Uuid
+  amount     Decimal  @db.Decimal(18, 4)
+  method     String
+  saleId     String?  @map("sale_id") @db.Uuid
+  paidAt     DateTime @default(now()) @map("paid_at") @db.Timestamptz(6)
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  sale     Sale?    @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, customerId])
+  @@map("customer_payment")
+  @@schema("app")
+}
+
+model Supplier {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  code      String
+  name      String
+  contact   Json?
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  ledgerEntries    SupplierLedgerEntry[]
+  payments         SupplierPayment[]
+  purchaseOrders   PurchaseOrder[]
+  supplierInvoices SupplierInvoice[]
+  goodsReceipts    GoodsReceipt[]
+  purchaseReturns  PurchaseReturn[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("supplier")
+  @@schema("app")
+}
+
+model SupplierLedgerEntry {
+  id           String          @id @default(uuid()) @db.Uuid
+  tenantId     String          @map("tenant_id") @db.Uuid
+  supplierId   String          @map("supplier_id") @db.Uuid
+  entryType    LedgerEntryType @map("entry_type")
+  amount       Decimal         @db.Decimal(18, 4)
+  balanceAfter Decimal         @map("balance_after") @db.Decimal(18, 4)
+  sourceType   String          @map("source_type") // SOFT REF
+  sourceId     String          @map("source_id") @db.Uuid
+  entryDate    DateTime        @default(now()) @map("entry_date") @db.Timestamptz(6)
+
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  // [APPEND-ONLY] REVOKE UPDATE,DELETE via raw SQL
+  @@index([tenantId, supplierId, entryDate])
+  @@map("supplier_ledger_entry")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 11 - CASH REGISTER & DEVICE  (schema: app + audit)
+// =============================================================================
+
+model Register {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  code      String
+  name      String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  branch      Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  shifts      Shift[]
+  posDevices  PosDevice[]
+  sales       Sale[]
+  parkedSales ParkedSale[]
+
+  @@unique([tenantId, branchId, code])
+  @@index([tenantId])
+  @@map("register")
+  @@schema("app")
+}
+
+model PosDevice {
+  id                  String       @id @default(uuid()) @db.Uuid
+  tenantId            String       @map("tenant_id") @db.Uuid
+  branchId            String       @map("branch_id") @db.Uuid
+  registerId          String?      @map("register_id") @db.Uuid
+  deviceUid           String       @map("device_uid")
+  name                String
+  status              DeviceStatus @default(Pending)
+  lastSeenAt          DateTime?    @map("last_seen_at") @db.Timestamptz(6)
+  currentCacheVersion BigInt?      @map("current_cache_version")
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  branch          Branch                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  register        Register?             @relation(fields: [registerId], references: [id], onDelete: SetNull)
+  activations     DeviceActivation[]
+  shifts          Shift[]
+  sales           Sale[]
+  offlineBatches  OfflineBatch[]
+  offlineInvoices OfflineInvoice[]
+  syncQueueItems  SyncQueueItem[]
+  cacheVersions   CatalogCacheVersion[]
+
+  @@unique([tenantId, deviceUid])
+  @@index([tenantId, branchId])
+  @@map("pos_device")
+  @@schema("app")
+}
+
+model DeviceActivation {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  posDeviceId    String    @map("pos_device_id") @db.Uuid
+  activatedById  String    @map("activated_by") @db.Uuid // actor ref (scalar)
+  activationCode String    @map("activation_code")
+  activatedAt    DateTime  @default(now()) @map("activated_at") @db.Timestamptz(6)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  posDevice PosDevice @relation(fields: [posDeviceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, posDeviceId])
+  @@map("device_activation")
+  @@schema("app")
+}
+
+model Shift {
+  id           String      @id @default(uuid()) @db.Uuid
+  tenantId     String      @map("tenant_id") @db.Uuid
+  registerId   String      @map("register_id") @db.Uuid
+  posDeviceId  String?     @map("pos_device_id") @db.Uuid
+  openedById   String      @map("opened_by") @db.Uuid // actor ref (scalar)
+  closedById   String?     @map("closed_by") @db.Uuid // actor ref (scalar)
+  status       ShiftStatus @default(Open)
+  openedAt     DateTime    @default(now()) @map("opened_at") @db.Timestamptz(6)
+  closedAt     DateTime?   @map("closed_at") @db.Timestamptz(6)
+  openingFloat Decimal     @default(0) @map("opening_float") @db.Decimal(18, 4)
+  expectedCash Decimal?    @map("expected_cash") @db.Decimal(18, 4)
+  countedCash  Decimal?    @map("counted_cash") @db.Decimal(18, 4)
+  variance     Decimal?    @db.Decimal(18, 4)
+  rowVersion   Int         @default(0) @map("row_version")
+
+  register       Register       @relation(fields: [registerId], references: [id], onDelete: Restrict)
+  posDevice      PosDevice?     @relation(fields: [posDeviceId], references: [id], onDelete: SetNull)
+  cashMovements  CashMovement[]
+  drawerCounts   DrawerCount[]
+  sales          Sale[]
+  creditNotes    CreditNote[]
+  offlineBatches OfflineBatch[]
+
+  // [PARTIAL-INDEX] one open shift per register:
+  //   CREATE UNIQUE INDEX ux_shift__open ON shift(tenant_id, register_id) WHERE status='Open';
+  @@index([tenantId, registerId])
+  @@map("shift")
+  @@schema("app")
+}
+
+model CashMovement {
+  id           String           @id @default(uuid()) @db.Uuid
+  tenantId     String           @map("tenant_id") @db.Uuid
+  shiftId      String           @map("shift_id") @db.Uuid
+  movementType CashMovementType @map("movement_type")
+  amount       Decimal          @db.Decimal(18, 4)
+  reason       String?
+  saleId       String?          @map("sale_id") @db.Uuid
+  occurredAt   DateTime         @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  shift Shift @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+  sale  Sale? @relation(fields: [saleId], references: [id], onDelete: SetNull)
+
+  // [APPEND-ONLY] REVOKE UPDATE,DELETE via raw SQL
+  @@index([tenantId, shiftId])
+  @@map("cash_movement")
+  @@schema("app")
+}
+
+model DrawerCount {
+  id            String          @id @default(uuid()) @db.Uuid
+  tenantId      String          @map("tenant_id") @db.Uuid
+  shiftId       String          @map("shift_id") @db.Uuid
+  kind          DrawerCountKind
+  countedAmount Decimal         @map("counted_amount") @db.Decimal(18, 4)
+  denominations Json?
+
+  shift Shift @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, shiftId])
+  @@map("drawer_count")
+  @@schema("app")
+}
+
+model DeviceAudit {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  posDeviceId String   @map("pos_device_id") @db.Uuid
+  action      String
+  actorId     String?  @map("actor_id") @db.Uuid // actor ref (scalar)
+  details     Json?
+  at          DateTime @default(now()) @db.Timestamptz(6)
+
+  // [APPEND-ONLY] REVOKE UPDATE,DELETE via raw SQL
+  @@index([tenantId, posDeviceId, at])
+  @@map("device_audit")
+  @@schema("audit")
+}
+
+// =============================================================================
+// SECTION 12 - OFFLINE SYNCHRONIZATION  (schema: app + audit)
+// =============================================================================
+
+model CatalogCacheVersion {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  posDeviceId String   @map("pos_device_id") @db.Uuid
+  version     BigInt
+  catalogHash String   @map("catalog_hash")
+  refreshedAt DateTime @default(now()) @map("refreshed_at") @db.Timestamptz(6)
+
+  posDevice PosDevice @relation(fields: [posDeviceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, posDeviceId])
+  @@map("catalog_cache_version")
+  @@schema("app")
+}
+
+model OfflineBatch {
+  id                   String             @id @default(uuid()) @db.Uuid
+  tenantId             String             @map("tenant_id") @db.Uuid
+  posDeviceId          String             @map("pos_device_id") @db.Uuid
+  shiftId              String?            @map("shift_id") @db.Uuid
+  deviceLocalStartedAt DateTime           @map("device_local_started_at") @db.Timestamptz(6)
+  submittedAt          DateTime?          @map("submitted_at") @db.Timestamptz(6)
+  status               OfflineBatchStatus @default(Open)
+
+  posDevice       PosDevice        @relation(fields: [posDeviceId], references: [id], onDelete: Cascade)
+  shift           Shift?           @relation(fields: [shiftId], references: [id], onDelete: SetNull)
+  offlineInvoices OfflineInvoice[]
+  syncQueueItems  SyncQueueItem[]
+
+  @@index([tenantId, posDeviceId])
+  @@map("offline_batch")
+  @@schema("app")
+}
+
+model OfflineInvoice {
+  id                   String               @id @default(uuid()) @db.Uuid
+  tenantId             String               @map("tenant_id") @db.Uuid
+  posDeviceId          String               @map("pos_device_id") @db.Uuid
+  offlineBatchId       String               @map("offline_batch_id") @db.Uuid
+  offlineReference     String               @map("offline_reference")
+  payload              Json
+  catalogVersionAtSale BigInt               @map("catalog_version_at_sale")
+  originalOfflineAt    DateTime             @map("original_offline_at") @db.Timestamptz(6)
+  status               OfflineInvoiceStatus @default(Captured)
+  resultingSaleId      String?              @unique @map("resulting_sale_id") @db.Uuid
+  conflictFlags        String[]             @map("conflict_flags")
+
+  posDevice     PosDevice            @relation(fields: [posDeviceId], references: [id], onDelete: Cascade)
+  offlineBatch  OfflineBatch         @relation(fields: [offlineBatchId], references: [id], onDelete: Cascade)
+  resultingSale Sale?                @relation(fields: [resultingSaleId], references: [id], onDelete: SetNull)
+  lines         OfflineInvoiceLine[]
+  payments      OfflinePayment[]
+  exceptions    SyncException[]
+
+  // dedupe key
+  @@unique([tenantId, offlineReference])
+  @@index([tenantId, status])
+  @@map("offline_invoice")
+  @@schema("app")
+}
+
+model OfflineInvoiceLine {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  offlineInvoiceId String   @map("offline_invoice_id") @db.Uuid
+  productVariantId String   @map("product_variant_id") @db.Uuid
+  quantity         Decimal  @db.Decimal(18, 3)
+  chargedPrice     Decimal  @map("charged_price") @db.Decimal(18, 4)
+  parsedWeight     Decimal? @map("parsed_weight") @db.Decimal(18, 3)
+
+  offlineInvoice OfflineInvoice @relation(fields: [offlineInvoiceId], references: [id], onDelete: Cascade)
+  productVariant ProductVariant @relation(fields: [productVariantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, offlineInvoiceId])
+  @@map("offline_invoice_line")
+  @@schema("app")
+}
+
+model OfflinePayment {
+  id               String        @id @default(uuid()) @db.Uuid
+  tenantId         String        @map("tenant_id") @db.Uuid
+  offlineInvoiceId String        @map("offline_invoice_id") @db.Uuid
+  method           PaymentMethod
+  amount           Decimal       @db.Decimal(18, 4)
+
+  offlineInvoice OfflineInvoice @relation(fields: [offlineInvoiceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, offlineInvoiceId])
+  @@map("offline_payment")
+  @@schema("app")
+}
+
+model SyncQueueItem {
+  id             String         @id @default(uuid()) @db.Uuid
+  tenantId       String         @map("tenant_id") @db.Uuid
+  posDeviceId    String         @map("pos_device_id") @db.Uuid
+  offlineBatchId String         @map("offline_batch_id") @db.Uuid
+  opType         SyncOpType     @map("op_type")
+  idempotencyKey String         @map("idempotency_key")
+  payloadRef     String         @map("payload_ref") @db.Uuid
+  status         SyncItemStatus @default(OfflinePending)
+  attempts       Int            @default(0)
+  lastError      String?        @map("last_error")
+  sequenceNo     BigInt         @map("sequence_no")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  posDevice    PosDevice    @relation(fields: [posDeviceId], references: [id], onDelete: Cascade)
+  offlineBatch OfflineBatch @relation(fields: [offlineBatchId], references: [id], onDelete: Cascade)
+
+  // [PARTIAL-INDEX] hot path:
+  //   CREATE INDEX ix_sync_queue__pending ON sync_queue_item(tenant_id, status, sequence_no)
+  //     WHERE status IN ('OfflinePending','Syncing');
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, posDeviceId])
+  @@map("sync_queue_item")
+  @@schema("app")
+}
+
+model SyncException {
+  id               String              @id @default(uuid()) @db.Uuid
+  tenantId         String              @map("tenant_id") @db.Uuid
+  offlineInvoiceId String              @map("offline_invoice_id") @db.Uuid
+  conflictType     ConflictType        @map("conflict_type")
+  detected         Json
+  status           SyncExceptionStatus @default(Open)
+  resolvedById     String?             @map("resolved_by") @db.Uuid // actor ref (scalar)
+  resolvedAt       DateTime?           @map("resolved_at") @db.Timestamptz(6)
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  offlineInvoice OfflineInvoice @relation(fields: [offlineInvoiceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@map("sync_exception")
+  @@schema("app")
+}
+
+model SyncLog {
+  id             String     @id @default(uuid()) @db.Uuid
+  tenantId       String     @map("tenant_id") @db.Uuid
+  posDeviceId    String     @map("pos_device_id") @db.Uuid
+  opType         SyncOpType @map("op_type")
+  idempotencyKey String     @map("idempotency_key")
+  result         String
+  loggedAt       DateTime   @default(now()) @map("logged_at") @db.Timestamptz(6)
+
+  // [APPEND-ONLY] [PARTITION] partition by logged_at (monthly) via raw SQL
+  @@index([tenantId, posDeviceId, loggedAt])
+  @@map("sync_log")
+  @@schema("audit")
+}
+
+model IdempotencyKey {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  scope       String
+  key         String
+  responseRef String?  @map("response_ref")
+  firstSeenAt DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, scope, key])
+  @@map("idempotency_key")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 13 - EXPENSES  (schema: app)
+// =============================================================================
+
+model ExpenseCategory {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  name      String
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  expenses Expense[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@map("expense_category")
+  @@schema("app")
+}
+
+model Expense {
+  id                String        @id @default(uuid()) @db.Uuid
+  tenantId          String        @map("tenant_id") @db.Uuid
+  expenseCategoryId String        @map("expense_category_id") @db.Uuid
+  branchId          String        @map("branch_id") @db.Uuid
+  amount            Decimal       @db.Decimal(18, 4)
+  currency          String        @db.Char(3)
+  expenseDate       DateTime      @map("expense_date") @db.Date
+  description       String?
+  status            ExpenseStatus @default(Recorded)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       String?       @map("created_by") @db.Uuid
+  deletedAt         DateTime?     @map("deleted_at") @db.Timestamptz(6)
+
+  expenseCategory ExpenseCategory @relation(fields: [expenseCategoryId], references: [id], onDelete: Restrict)
+  branch          Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, branchId, expenseDate])
+  @@map("expense")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 14 - NOTIFICATIONS  (schema: app)
+// =============================================================================
+
+model NotificationRule {
+  id        String                @id @default(uuid()) @db.Uuid
+  tenantId  String                @map("tenant_id") @db.Uuid
+  alertType NotificationAlertType @map("alert_type")
+  threshold Json?
+  channels  NotificationChannel[]
+  scope     Json?
+  isActive  Boolean               @default(true) @map("is_active")
+  createdAt DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  notifications Notification[]
+
+  @@index([tenantId, alertType])
+  @@map("notification_rule")
+  @@schema("app")
+}
+
+model Notification {
+  id         String                @id @default(uuid()) @db.Uuid
+  tenantId   String                @map("tenant_id") @db.Uuid
+  ruleId     String?               @map("rule_id") @db.Uuid
+  alertType  NotificationAlertType @map("alert_type")
+  severity   NotificationSeverity  @default(Info)
+  title      String
+  body       String?
+  payload    Json?
+  sourceType String?               @map("source_type")
+  sourceId   String?               @map("source_id") @db.Uuid
+  dedupeKey  String?               @map("dedupe_key")
+  createdAt  DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rule       NotificationRule?       @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  recipients NotificationRecipient[]
+  deliveries NotificationDelivery[]
+
+  // [PARTITION] partition by created_at (monthly) via raw SQL
+  // [PARTIAL-INDEX] dedupe: CREATE UNIQUE INDEX ux_notification__dedupe
+  //   ON notification(tenant_id, dedupe_key) WHERE dedupe_key IS NOT NULL;
+  @@index([tenantId, alertType, createdAt])
+  @@map("notification")
+  @@schema("app")
+}
+
+model NotificationRecipient {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  notificationId String    @map("notification_id") @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  readAt         DateTime? @map("read_at") @db.Timestamptz(6)
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  // [PARTIAL-INDEX] unread: CREATE INDEX ix_notif_recipient__unread
+  //   ON notification_recipient(tenant_id, user_id) WHERE read_at IS NULL;
+  @@index([tenantId, userId])
+  @@map("notification_recipient")
+  @@schema("app")
+}
+
+model NotificationDelivery {
+  id             String                     @id @default(uuid()) @db.Uuid
+  tenantId       String                     @map("tenant_id") @db.Uuid
+  notificationId String                     @map("notification_id") @db.Uuid
+  channel        NotificationChannel
+  status         NotificationDeliveryStatus @default(Pending)
+  attempts       Int                        @default(0)
+  lastAttemptAt  DateTime?                  @map("last_attempt_at") @db.Timestamptz(6)
+  error          String?
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, notificationId])
+  @@map("notification_delivery")
+  @@schema("app")
+}
+
+model NotificationPreference {
+  id        String                @id @default(uuid()) @db.Uuid
+  tenantId  String                @map("tenant_id") @db.Uuid
+  userId    String?               @map("user_id") @db.Uuid
+  alertType NotificationAlertType @map("alert_type")
+  channel   NotificationChannel
+  enabled   Boolean               @default(true)
+
+  @@unique([tenantId, userId, alertType, channel])
+  @@map("notification_preference")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 15 - AUDIT & ACTIVITY  (schema: audit)
+// =============================================================================
+
+model AuditLog {
+  id            String         @id @default(uuid()) @db.Uuid
+  tenantId      String         @map("tenant_id") @db.Uuid
+  actorType     AuditActorType @map("actor_type")
+  actorId       String?        @map("actor_id") @db.Uuid
+  action        AuditAction
+  targetType    String         @map("target_type") // SOFT REF
+  targetId      String?        @map("target_id") @db.Uuid
+  changeSet     Json?          @map("change_set")
+  source        RecordSource   @default(Online)
+  correlationId String?        @map("correlation_id") @db.Uuid
+  at            DateTime       @default(now()) @db.Timestamptz(6)
+
+  // [APPEND-ONLY] REVOKE UPDATE,DELETE via raw SQL
+  // [PARTITION] partition by at (monthly) via raw SQL
+  @@index([tenantId, targetType, targetId, at])
+  @@index([tenantId, actorId, at])
+  @@map("audit_log")
+  @@schema("audit")
+}
+
+model ActivityLog {
+  id       String   @id @default(uuid()) @db.Uuid
+  tenantId String   @map("tenant_id") @db.Uuid
+  userId   String?  @map("user_id") @db.Uuid
+  activity String
+  context  Json?
+  at       DateTime @default(now()) @db.Timestamptz(6)
+
+  // [APPEND-ONLY] [PARTITION] partition by at (monthly) via raw SQL
+  @@index([tenantId, userId, at])
+  @@map("activity_log")
+  @@schema("audit")
+}
+
+// =============================================================================
+// SECTION 16 - REPORTING (read models / rollups)  (schema: reporting)
+// =============================================================================
+// NOTE: no relations by design - decoupled read models referencing ids only;
+// rebuildable, served from replicas. [COMPOSITE-FK] none.
+
+model DailySalesReport {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  businessDate DateTime @map("business_date") @db.Date
+  branchId     String   @map("branch_id") @db.Uuid
+  gross        Decimal  @default(0) @db.Decimal(18, 4)
+  discount     Decimal  @default(0) @db.Decimal(18, 4)
+  tax          Decimal  @default(0) @db.Decimal(18, 4)
+  net          Decimal  @default(0) @db.Decimal(18, 4)
+  cogs         Decimal  @default(0) @db.Decimal(18, 4)
+  txnCount     Int      @default(0) @map("txn_count")
+  cashTotal    Decimal  @default(0) @map("cash_total") @db.Decimal(18, 4)
+  cardTotal    Decimal  @default(0) @map("card_total") @db.Decimal(18, 4)
+  creditTotal  Decimal  @default(0) @map("credit_total") @db.Decimal(18, 4)
+
+  @@unique([tenantId, businessDate, branchId])
+  @@map("rpt_daily_sales")
+  @@schema("reporting")
+}
+
+model ProductSalesReport {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  businessDate     DateTime @map("business_date") @db.Date
+  branchId         String   @map("branch_id") @db.Uuid
+  productVariantId String   @map("product_variant_id") @db.Uuid
+  qty              Decimal  @default(0) @db.Decimal(18, 3)
+  net              Decimal  @default(0) @db.Decimal(18, 4)
+  cogs             Decimal  @default(0) @db.Decimal(18, 4)
+
+  @@unique([tenantId, businessDate, branchId, productVariantId])
+  @@map("rpt_product_sales")
+  @@schema("reporting")
+}
+
+model InventoryValuationSnapshot {
+  id               String   @id @default(uuid()) @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  snapshotDate     DateTime @map("snapshot_date") @db.Date
+  locationId       String   @map("location_id") @db.Uuid
+  productVariantId String   @map("product_variant_id") @db.Uuid
+  quantityOnHand   Decimal  @default(0) @map("quantity_on_hand") @db.Decimal(18, 3)
+  averageCost      Decimal  @default(0) @map("average_cost") @db.Decimal(18, 4)
+  value            Decimal  @default(0) @db.Decimal(18, 4)
+
+  @@unique([tenantId, snapshotDate, locationId, productVariantId])
+  @@map("rpt_inventory_valuation")
+  @@schema("reporting")
+}
+
+model CashSummarySnapshot {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  businessDate DateTime @map("business_date") @db.Date
+  registerId   String   @map("register_id") @db.Uuid
+  shiftId      String   @map("shift_id") @db.Uuid
+  expected     Decimal  @default(0) @db.Decimal(18, 4)
+  counted      Decimal  @default(0) @db.Decimal(18, 4)
+  variance     Decimal  @default(0) @db.Decimal(18, 4)
+
+  @@unique([tenantId, businessDate, registerId, shiftId])
+  @@map("rpt_cash_summary")
+  @@schema("reporting")
+}
+
+model CustomerBalanceSnapshot {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  snapshotDate DateTime @map("snapshot_date") @db.Date
+  customerId   String   @map("customer_id") @db.Uuid
+  balance      Decimal  @default(0) @db.Decimal(18, 4)
+  overdue      Decimal  @default(0) @db.Decimal(18, 4)
+
+  @@unique([tenantId, snapshotDate, customerId])
+  @@map("rpt_customer_balance")
+  @@schema("reporting")
+}
+
+model SupplierBalanceSnapshot {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  snapshotDate DateTime @map("snapshot_date") @db.Date
+  supplierId   String   @map("supplier_id") @db.Uuid
+  balance      Decimal  @default(0) @db.Decimal(18, 4)
+  due          Decimal  @default(0) @db.Decimal(18, 4)
+
+  @@unique([tenantId, snapshotDate, supplierId])
+  @@map("rpt_supplier_balance")
+  @@schema("reporting")
+}
+
+// =============================================================================
+// SECTION 17 - DOCUMENT / ATTACHMENT MANAGEMENT  (schema: app)
+// =============================================================================
+
+model Attachment {
+  id           String       @id @default(uuid()) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  documentType DocumentType @map("document_type")
+  fileName     String       @map("file_name")
+  mimeType     String       @map("mime_type")
+  sizeBytes    BigInt       @map("size_bytes")
+  storageUrl   String       @map("storage_url")
+  checksum     String?
+  folderId     String?      @map("folder_id") @db.Uuid
+  uploadedById String?      @map("uploaded_by") @db.Uuid // actor ref (scalar)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt    DateTime?    @map("deleted_at") @db.Timestamptz(6)
+
+  folder DocumentFolder?  @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  links  AttachmentLink[]
+
+  @@index([tenantId, documentType])
+  @@map("attachment")
+  @@schema("app")
+}
+
+model AttachmentLink {
+  id           String @id @default(uuid()) @db.Uuid
+  tenantId     String @map("tenant_id") @db.Uuid
+  attachmentId String @map("attachment_id") @db.Uuid
+  targetType   String @map("target_type") // SOFT REF (Product|Purchase|Expense|Customer|Supplier|Return|StockAdjustment|DamagedItem|AuditEvidence|GoodsReceipt|...)
+  targetId     String @map("target_id") @db.Uuid
+
+  attachment Attachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, attachmentId, targetType, targetId])
+  @@index([tenantId, targetType, targetId])
+  @@map("attachment_link")
+  @@schema("app")
+}
+
+model DocumentFolder {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  name      String
+  parentId  String?   @map("parent_id") @db.Uuid
+  path      String?
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  parent      DocumentFolder?  @relation("FolderTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    DocumentFolder[] @relation("FolderTree")
+  attachments Attachment[]
+
+  @@unique([tenantId, parentId, name])
+  @@index([tenantId])
+  @@map("document_folder")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 18 - LOCALIZATION  (schema: app)
+// =============================================================================
+
+model LocaleSettings {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  language     String   @default("ar")
+  direction    String   @default("rtl")
+  currency     String   @default("IQD") @db.Char(3)
+  numberFormat Json?    @map("number_format")
+  dateFormat   String?  @map("date_format")
+  isDefault    Boolean  @default(false) @map("is_default")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  branches Branch[]
+
+  @@index([tenantId])
+  @@map("locale_settings")
+  @@schema("app")
+}
+
+model DocumentTemplate {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  templateType String   @map("template_type") // receipt | invoice_a4 | ...
+  name         String
+  content      Json
+  direction    String   @default("rtl")
+  isDefault    Boolean  @default(false) @map("is_default")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, templateType, name])
+  @@index([tenantId])
+  @@map("document_template")
+  @@schema("app")
+}
+
+model TranslationEntry {
+  id       String @id @default(uuid()) @db.Uuid
+  tenantId String @map("tenant_id") @db.Uuid
+  locale   String
+  key      String
+  value    String
+
+  @@unique([tenantId, locale, key])
+  @@map("translation_entry")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 19 - SYSTEM / INTEGRATION  (schema: app)
+// =============================================================================
+
+model OutboxEvent {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  aggregateType String    @map("aggregate_type")
+  aggregateId   String    @map("aggregate_id") @db.Uuid
+  eventType     String    @map("event_type")
+  payload       Json
+  occurredAt    DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz(6)
+  attempts      Int       @default(0)
+
+  // [PARTIAL-INDEX] drain: CREATE INDEX ix_outbox__unpublished
+  //   ON outbox_event(occurred_at) WHERE published_at IS NULL;
+  // [PARTITION] partition by occurred_at (monthly/weekly) via raw SQL
+  @@index([tenantId, occurredAt])
+  @@map("outbox_event")
+  @@schema("app")
+}
+
+model NumberingSequence {
+  id        String  @id @default(uuid()) @db.Uuid
+  tenantId  String  @map("tenant_id") @db.Uuid
+  scope     String
+  prefix    String?
+  nextValue BigInt  @default(1) @map("next_value")
+  branchId  String? @map("branch_id") @db.Uuid
+
+  @@unique([tenantId, scope, branchId])
+  @@map("numbering_sequence")
+  @@schema("app")
+}
+
+// =============================================================================
+// SECTION 20 - ACCOUNTING READINESS (future / optional, dormant in P1)
+// =============================================================================
+
+model Account {
+  id          String      @id @default(uuid()) @db.Uuid
+  tenantId    String      @map("tenant_id") @db.Uuid
+  code        String
+  name        String
+  accountType AccountType @map("account_type")
+  parentId    String?     @map("parent_id") @db.Uuid
+  isActive    Boolean     @default(true) @map("is_active")
+
+  parent             Account?            @relation("AccountTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children           Account[]           @relation("AccountTree")
+  journalLines       JournalEntryLine[]
+  accountingMappings AccountingMapping[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+  @@map("account")
+  @@schema("app")
+}
+
+model JournalEntry {
+  id          String             @id @default(uuid()) @db.Uuid
+  tenantId    String             @map("tenant_id") @db.Uuid
+  number      String
+  entryDate   DateTime           @map("entry_date") @db.Date
+  sourceType  JournalSourceType  @map("source_type") // SOFT REF
+  sourceId    String?            @map("source_id") @db.Uuid
+  description String?
+  status      JournalEntryStatus @default(Draft)
+  postedAt    DateTime?          @map("posted_at") @db.Timestamptz(6)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  lines JournalEntryLine[]
+
+  // [APPEND-ONLY] once posted (enforce via raw SQL after status='Posted')
+  @@unique([tenantId, number])
+  @@index([tenantId, entryDate])
+  @@map("journal_entry")
+  @@schema("app")
+}
+
+model JournalEntryLine {
+  id             String  @id @default(uuid()) @db.Uuid
+  tenantId       String  @map("tenant_id") @db.Uuid
+  journalEntryId String  @map("journal_entry_id") @db.Uuid
+  accountId      String  @map("account_id") @db.Uuid
+  debit          Decimal @default(0) @db.Decimal(18, 4)
+  credit         Decimal @default(0) @db.Decimal(18, 4)
+  memo           String?
+
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account      Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  // [CHECK] ck_jel__debit_xor_credit: (debit > 0) <> (credit > 0)
+  @@index([tenantId, journalEntryId])
+  @@index([tenantId, accountId])
+  @@map("journal_entry_line")
+  @@schema("app")
+}
+
+model AccountingMapping {
+  id         String @id @default(uuid()) @db.Uuid
+  tenantId   String @map("tenant_id") @db.Uuid
+  mappingKey String @map("mapping_key")
+  accountId  String @map("account_id") @db.Uuid
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, mappingKey])
+  @@map("accounting_mapping")
+  @@schema("app")
+}
